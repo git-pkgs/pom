@@ -20,7 +20,7 @@ func interpolate(s string, props map[string]string) string {
 	for range maxInterpolationPasses {
 		var changed, capped bool
 		s, changed, capped = interpolatePass(s, props)
-		if capped || !changed || !strings.Contains(s, expressionStart) {
+		if capped || !changed {
 			break
 		}
 	}
@@ -28,11 +28,6 @@ func interpolate(s string, props map[string]string) string {
 }
 
 func interpolatePass(s string, props map[string]string) (string, bool, bool) {
-	first := strings.Index(s, expressionStart)
-	if first < 0 {
-		return s, false, false
-	}
-
 	// A property reference is commonly the whole value. Returning the map's
 	// string directly avoids building an identical intermediate string.
 	if v, ok := wholeExpression(s, props); ok {
