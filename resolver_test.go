@@ -519,6 +519,59 @@ func TestRelocation(t *testing.T) {
 	}
 }
 
+func TestRelocationInterpolated(t *testing.T) {
+	f := mapFetcher{
+		"org.x:parent:1": `<project>
+			<groupId>org.x</groupId><artifactId>parent</artifactId><version>1</version>
+			<properties><new.group>org.y</new.group></properties>
+		</project>`,
+		"org.x:old:2": `<project>
+			<parent><groupId>org.x</groupId><artifactId>parent</artifactId><version>1</version></parent>
+			<artifactId>old</artifactId><version>2</version>
+			<properties><suffix>-core</suffix></properties>
+			<distributionManagement><relocation>
+				<groupId>${new.group}</groupId>
+				<artifactId>${pom.artifactId}${suffix}</artifactId>
+				<version>${version}</version>
+				<message>${project.groupId}:${project.artifactId} moved to ${new.group}</message>
+			</relocation></distributionManagement>
+		</project>`,
+	}
+	ep := resolve(t, f, "org.x:old:2", Options{})
+	want := Relocation{GroupID: "org.y", ArtifactID: "old-core", Version: "2", Message: "org.x:old moved to org.y"}
+	if ep.Relocation == nil || *ep.Relocation != want {
+		t.Fatalf("relocation: got %+v want %+v", ep.Relocation, want)
+	}
+	if got := ep.Relocation.Target(ep.GAV); got != (GAV{"org.y", "old-core", "2"}) {
+		t.Errorf("Target: got %v", got)
+	}
+}
+
+func TestRelocationInterpolationKeepsParsedPOM(t *testing.T) {
+	p, err := ParsePOM([]byte(`<project>
+		<groupId>old</groupId><artifactId>thing</artifactId><version>1.0</version>
+		<properties><g>new</g></properties>
+		<distributionManagement><relocation>
+			<groupId>${g}</groupId>
+			<artifactId>${missing}</artifactId>
+		</relocation></distributionManagement>
+	</project>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, err := NewResolver(mapFetcher{}).ResolvePOM(context.Background(), p, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unknown properties stay as written, like every other interpolated field.
+	if ep.Relocation.GroupID != "new" || ep.Relocation.ArtifactID != "${missing}" {
+		t.Errorf("relocation: %+v", ep.Relocation)
+	}
+	if p.DistributionManagement.Relocation.GroupID != "${g}" {
+		t.Errorf("parsed POM was modified: %+v", p.DistributionManagement.Relocation)
+	}
+}
+
 func TestAccessors(t *testing.T) {
 	g := GAV{"a", "b", "1"}
 	if g.GA() != "a:b" {

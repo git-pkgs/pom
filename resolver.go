@@ -102,8 +102,8 @@ type EffectivePOM struct {
 	SCM         SCM
 
 	// Relocation is set when the root POM declares a
-	// <distributionManagement><relocation>. Callers may want to follow it
-	// and re-resolve.
+	// <distributionManagement><relocation>, with properties interpolated.
+	// Callers may want to follow it and re-resolve.
 	Relocation *Relocation
 
 	// Properties is the merged property map after parent inheritance,
@@ -243,7 +243,7 @@ func (r *Resolver) ResolvePOM(ctx context.Context, root *POM, opts Options) (*Ef
 		URL:                  interpolate(m.meta.url, m.props),
 		Licenses:             m.meta.licenses,
 		SCM:                  m.interpolateSCM(),
-		Relocation:           root.DistributionManagement.Relocation,
+		Relocation:           interpolateRelocation(root.DistributionManagement.Relocation, m.props),
 		Properties:           m.props,
 		Dependencies:         deps,
 		DependencyManagement: m.depMgmt,
@@ -507,6 +507,19 @@ func (m *merger) interpolateSCM() SCM {
 		URL:                 interpolate(m.meta.scm.URL, m.props),
 		Connection:          interpolate(m.meta.scm.Connection, m.props),
 		DeveloperConnection: interpolate(m.meta.scm.DeveloperConnection, m.props),
+	}
+}
+
+// interpolateRelocation returns a copy, so the parsed root POM keeps its values as written.
+func interpolateRelocation(r *Relocation, props map[string]string) *Relocation {
+	if r == nil {
+		return nil
+	}
+	return &Relocation{
+		GroupID:    interpolate(r.GroupID, props),
+		ArtifactID: interpolate(r.ArtifactID, props),
+		Version:    interpolate(r.Version, props),
+		Message:    interpolate(r.Message, props),
 	}
 }
 

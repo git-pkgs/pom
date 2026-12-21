@@ -170,6 +170,41 @@ func TestRunRelocate(t *testing.T) {
 	}
 }
 
+func TestRunRelocateInterpolated(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old/a/1/a-1.pom", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<project><groupId>old</groupId><artifactId>a</artifactId><version>1</version>
+			<properties><new.group>new</new.group></properties>
+			<distributionManagement><relocation>
+				<groupId>${new.group}</groupId><artifactId>${pom.artifactId}-core</artifactId>
+			</relocation></distributionManagement>
+		</project>`))
+	})
+	mux.HandleFunc("/new/a-core/1/a-core-1.pom", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<project><groupId>new</groupId><artifactId>a-core</artifactId><version>1</version>
+			<name>relocated</name>
+		</project>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var out bytes.Buffer
+	if err := run([]string{"-repo", srv.URL, "old:a:1"}, nil, &out); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if o := decode(t, out.Bytes()); o.Relocation == nil || o.Relocation.GAV != "new:a-core:1" {
+		t.Errorf("relocation surfaced: %+v", o.Relocation)
+	}
+
+	out.Reset()
+	if err := run([]string{"-repo", srv.URL, "-relocate", "old:a:1"}, nil, &out); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if o := decode(t, out.Bytes()); o.GAV != "new:a-core:1" || o.Name != "relocated" {
+		t.Errorf("followed relocation: %+v", o)
+	}
+}
+
 func TestRunErrors(t *testing.T) {
 	if err := run(nil, nil, &bytes.Buffer{}); err == nil {
 		t.Error("expected error with no args")
